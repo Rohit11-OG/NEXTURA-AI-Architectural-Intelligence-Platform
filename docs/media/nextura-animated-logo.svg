@@ -1,0 +1,49 @@
+<svg width="1200" height="300" viewBox="0 0 1200 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NEXTURA animated logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1222" />
+      <stop offset="55%" stop-color="#172447" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22d3ee" />
+      <stop offset="50%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#38bdf8" />
+      <animate attributeName="x1" values="0;1;0" dur="8s" repeatCount="indefinite" />
+      <animate attributeName="x2" values="1;0;1" dur="8s" repeatCount="indefinite" />
+    </linearGradient>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="300" rx="24" fill="url(#bg)" />
+
+  <g opacity="0.25">
+    <circle cx="140" cy="80" r="38" fill="#22d3ee">
+      <animate attributeName="r" values="30;44;30" dur="6s" repeatCount="indefinite" />
+    </circle>
+    <circle cx="1080" cy="220" r="52" fill="#2dd4bf">
+      <animate attributeName="r" values="46;58;46" dur="7s" repeatCount="indefinite" />
+    </circle>
+    <circle cx="980" cy="70" r="22" fill="#38bdf8">
+      <animate attributeName="cy" values="70;86;70" dur="5s" repeatCount="indefinite" />
+    </circle>
+  </g>
+
+  <text x="70" y="168" font-family="Segoe UI, Arial, sans-serif" font-size="92" font-weight="800" fill="url(#glow)" filter="url(#softGlow)">
+    NEXTURA
+  </text>
+
+  <line x1="72" y1="196" x2="1128" y2="196" stroke="url(#glow)" stroke-width="4" opacity="0.9">
+    <animate attributeName="x2" values="220;1128;220" dur="5s" repeatCount="indefinite" />
+  </line>
+
+  <text x="74" y="242" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="#b6e6ff" opacity="0.95">
+    AI Architectural Intelligence Platform
+  </text>
+</svg>

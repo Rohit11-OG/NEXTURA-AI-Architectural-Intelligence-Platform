@@ -1,0 +1,20 @@
+<svg width="1200" height="140" viewBox="0 0 1200 140" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animated section divider">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0ea5a4"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+      <animate attributeName="x1" values="0;1;0" dur="9s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="1;0;1" dur="9s" repeatCount="indefinite"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="140" rx="16" fill="#0b1222"/>
+  <path d="M0,84 C140,44 260,124 400,84 C540,44 660,124 800,84 C940,44 1060,124 1200,84" fill="none" stroke="url(#g)" stroke-width="8">
+    <animate attributeName="d" dur="8s" repeatCount="indefinite"
+      values="M0,84 C140,44 260,124 400,84 C540,44 660,124 800,84 C940,44 1060,124 1200,84;
+              M0,72 C140,112 260,32 400,72 C540,112 660,32 800,72 C940,112 1060,32 1200,72;
+              M0,84 C140,44 260,124 400,84 C540,44 660,124 800,84 C940,44 1060,124 1200,84"/>
+  </path>
+  <text x="36" y="56" font-family="Segoe UI, Arial, sans-serif" font-size="20" fill="#b6d5ff">NEXTURA README EXPERIENCE</text>
+  <text x="36" y="114" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#e7f4ff">Animated Final Sections</text>
+</svg>

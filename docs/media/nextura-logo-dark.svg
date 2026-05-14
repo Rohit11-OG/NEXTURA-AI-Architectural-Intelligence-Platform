@@ -1,0 +1,19 @@
+<svg width="1200" height="260" viewBox="0 0 1200 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NEXTURA dark logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1020" />
+      <stop offset="100%" stop-color="#172a48" />
+    </linearGradient>
+    <linearGradient id="text" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#67e8f9" />
+      <stop offset="50%" stop-color="#22d3ee" />
+      <stop offset="100%" stop-color="#2dd4bf" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1200" height="260" rx="18" fill="url(#bg)"/>
+  <text x="58" y="148" font-family="Segoe UI, Arial, sans-serif" font-size="96" font-weight="800" fill="url(#text)">NEXTURA</text>
+  <text x="60" y="196" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="#c7deff">AI Architectural Intelligence Platform</text>
+  <circle cx="1110" cy="74" r="10" fill="#22d3ee" />
+  <circle cx="1142" cy="74" r="10" fill="#2dd4bf" />
+  <circle cx="1174" cy="74" r="10" fill="#38bdf8" />
+</svg>
