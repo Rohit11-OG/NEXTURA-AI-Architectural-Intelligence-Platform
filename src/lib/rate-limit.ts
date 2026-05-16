@@ -12,13 +12,15 @@ interface RateLimitEntry {
 
 const store = new Map<string, RateLimitEntry>();
 
-// Clean up expired entries periodically (every 60s)
-setInterval(() => {
+// Clean up expired entries periodically (every 60s).
+// unref() so this timer never keeps the process alive on its own.
+const cleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of store) {
     if (now > entry.resetAt) store.delete(key);
   }
 }, 60_000);
+cleanupTimer.unref?.();
 
 interface RateLimitConfig {
   /** Max requests allowed in the window */

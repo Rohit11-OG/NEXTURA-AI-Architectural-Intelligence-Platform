@@ -19,7 +19,6 @@ import { Jimp } from "jimp";
  *   STABILITY_API_KEY         → Stability AI
  *   OPENAI_API_KEY            → OpenAI
  *   NVAPI_KEY                 → NVIDIA FLUX API
- *   FAL_KEY                   → Fal.ai
  */
 
 // ── Types ────────────────────────────────────────────
@@ -47,15 +46,6 @@ const NVAPI_FLUX_MODEL =
   process.env.NVAPI_FLUX_MODEL || "black-forest-labs/flux.2-klein-4b";
 const NVAPI_FLUX_URL =
   process.env.NVAPI_FLUX_URL || `https://ai.api.nvidia.com/v1/genai/${NVAPI_FLUX_MODEL}`;
-const FAL_KEY = process.env.FAL_KEY || "";
-
-export const isAIConfigured =
-  !!INFERENCE_URL ||
-  !!NVAPI_KEY ||
-  !!REPLICATE_TOKEN ||
-  !!STABILITY_KEY ||
-  !!OPENAI_KEY ||
-  !!FAL_KEY;
 
 // ── Fine-Tuned Model Handler ─────────────────────────
 // Calls the local inference server running dvarchMultiPrompt
@@ -175,14 +165,21 @@ function sanitizeOptionsForModel(
 }
 
 // Resolution helpers
+// Keys must match RESOLUTION_OPTIONS in src/lib/tools.ts ("1K" | "2K" | "4K").
+// "1080p" kept as a backward-compatible alias.
+const RESOLUTION_DIMS: Record<string, number> = {
+  "1K": 512,
+  "1080p": 576,
+  "2K": 768,
+  "4K": 1024,
+};
+
 function getResolutionWidth(resolution?: string): number {
-  const widths: Record<string, number> = { "1080p": 576, "2K": 768, "4K": 1024 };
-  return widths[resolution || "2K"] || 768;
+  return RESOLUTION_DIMS[resolution ?? "2K"] ?? 768;
 }
 
 function getResolutionHeight(resolution?: string): number {
-  const heights: Record<string, number> = { "1080p": 576, "2K": 768, "4K": 1024 };
-  return heights[resolution || "2K"] || 768;
+  return RESOLUTION_DIMS[resolution ?? "2K"] ?? 768;
 }
 
 // Check if inference server is reachable
@@ -293,9 +290,21 @@ interface OutputScore {
   artifactPenalty: number;
 }
 
+// Load raw image bytes from either a base64 data URL or a remote http(s) URL.
+// Providers like OpenAI/Replicate return http URLs — decoding those as base64
+// yields garbage, so they must be fetched instead.
+async function loadImageBuffer(imageUrl: string): Promise<Buffer> {
+  if (/^https?:\/\//i.test(imageUrl)) {
+    const res = await fetch(imageUrl, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`Failed to fetch image: ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+  return dataUrlToBuffer(imageUrl);
+}
+
 async function scoreGeneratedImage(imageUrl: string): Promise<OutputScore> {
   try {
-    const buffer = dataUrlToBuffer(imageUrl);
+    const buffer = await loadImageBuffer(imageUrl);
     const img = await Jimp.read(buffer);
     const { width, height, data } = img.bitmap;
     const stepX = Math.max(1, Math.floor(width / 160));
@@ -724,25 +733,6 @@ async function callOpenAI(
 // Priority: Fine-tuned model/Hybrid → FLUX → Stability → Replicate → OpenAI → mock
 // The fine-tuned model is always tried first for ALL tools.
 
-async function withFineTunedFallback(
-  input: GenerationInput,
-  fallback: () => Promise<GenerationOutput>
-): Promise<GenerationOutput> {
-  // Try fine-tuned model first
-  if (INFERENCE_URL) {
-    const available = await isInferenceAvailable();
-    if (available) {
-      try {
-        return await callFineTuned(input);
-      } catch (err) {
-        console.warn("Fine-tuned model failed, falling back:", err);
-      }
-    }
-  }
-  // Fall back to existing providers
-  return fallback();
-}
-
 async function withFluxFallback(
   input: GenerationInput,
   fallback: () => Promise<GenerationOutput>,
@@ -763,62 +753,52 @@ async function withHybridQualityFallback(
   fallback: () => Promise<GenerationOutput>,
   routing = getRoutingProfile(input)
 ): Promise<GenerationOutput> {
-  // Best quality path: local fine-tuned output -> FLUX refinement pass
-  if (INFERENCE_URL && NVAPI_KEY) {
-    const available = await isInferenceAvailable();
-    if (available) {
-      try {
-        const baseOutput = await callFineTuned(input);
-        if (routing.useFluxRefine) {
-          try {
-            const refined = await callNvidiaFlux({
-              ...input,
-              inputImage: baseOutput.imageUrl,
-              prompt: buildHybridRefinePrompt(input),
-            });
-            return {
-              imageUrl: refined.imageUrl,
-              metadata: {
-                provider: "hybrid-finetuned-flux",
-                pipeline: "fine-tuned-local -> nvidia-flux",
-                stages: ["fine-tuned-local", "nvidia-flux"],
-                routing,
-                base: baseOutput.metadata || { provider: "fine-tuned" },
-                refine: refined.metadata || { provider: "nvidia-flux" },
-              },
-            };
-          } catch (fluxErr) {
-            console.warn("Hybrid refinement failed, returning fine-tuned output:", fluxErr);
-            return {
-              ...baseOutput,
-              metadata: {
-                ...(baseOutput.metadata || {}),
-                routing,
-                pipeline: "fine-tuned-local",
-                stages: ["fine-tuned-local"],
-              },
-            };
-          }
+  // Single health probe — reused for both the hybrid and standard paths
+  // instead of hitting /health twice per request.
+  const inferenceReady = INFERENCE_URL ? await isInferenceAvailable() : false;
+
+  if (inferenceReady) {
+    try {
+      const baseOutput = await callFineTuned(input);
+      // Best quality path: local fine-tuned output -> FLUX refinement pass
+      if (NVAPI_KEY && routing.useFluxRefine) {
+        try {
+          const refined = await callNvidiaFlux({
+            ...input,
+            inputImage: baseOutput.imageUrl,
+            prompt: buildHybridRefinePrompt(input),
+          });
+          return {
+            imageUrl: refined.imageUrl,
+            metadata: {
+              provider: "hybrid-finetuned-flux",
+              pipeline: "fine-tuned-local -> nvidia-flux",
+              stages: ["fine-tuned-local", "nvidia-flux"],
+              routing,
+              base: baseOutput.metadata || { provider: "fine-tuned" },
+              refine: refined.metadata || { provider: "nvidia-flux" },
+            },
+          };
+        } catch (fluxErr) {
+          console.warn("Hybrid refinement failed, returning fine-tuned output:", fluxErr);
         }
-        return {
-          ...baseOutput,
-          metadata: {
-            ...(baseOutput.metadata || {}),
-            routing,
-            pipeline: "fine-tuned-local",
-            stages: ["fine-tuned-local"],
-          },
-        };
-      } catch (fineTunedErr) {
-        console.warn("Fine-tuned stage failed in hybrid mode:", fineTunedErr);
       }
+      return {
+        ...baseOutput,
+        metadata: {
+          ...(baseOutput.metadata || {}),
+          routing,
+          pipeline: "fine-tuned-local",
+          stages: ["fine-tuned-local"],
+        },
+      };
+    } catch (fineTunedErr) {
+      console.warn("Fine-tuned stage failed, falling back:", fineTunedErr);
     }
   }
 
-  // Standard fallback chain
-  return withFineTunedFallback(input, () =>
-    withFluxFallback(input, fallback, routing.confidence.flux >= 0.35)
-  );
+  // Standard fallback chain: FLUX -> tool-specific providers -> mock
+  return withFluxFallback(input, fallback, routing.confidence.flux >= 0.35);
 }
 
 async function runProviderChain(

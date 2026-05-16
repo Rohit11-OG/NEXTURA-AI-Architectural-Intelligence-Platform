@@ -3,11 +3,6 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
 
-  // Performance optimizations
-  experimental: {
-    optimizePackageImports: ["lucide-react", "framer-motion"],
-  },
-
   // Image optimization
   images: {
     formats: ["image/webp", "image/avif"],
@@ -57,7 +52,8 @@ const nextConfig: NextConfig = {
               // Keep inline scripts for Next.js runtime, but disallow eval.
               "script-src 'self' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' blob: data:",
+              // https: needed for generated images hosted on Cloudinary/S3/Replicate.
+              "img-src 'self' blob: data: https:",
               "font-src 'self' https://fonts.gstatic.com",
               "connect-src 'self' http://localhost:8000 http://inference:8000",
               "object-src 'none'",

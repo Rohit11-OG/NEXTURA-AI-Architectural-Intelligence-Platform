@@ -32,7 +32,7 @@ function detectProvider(): Provider {
   return "local";
 }
 
-export const uploadProvider = detectProvider();
+const uploadProvider = detectProvider();
 export const isUploadConfigured = uploadProvider !== "local";
 
 // ── Parse Cloudinary URL ─────────────────────────────
@@ -176,35 +176,5 @@ export async function uploadImage(
       return uploadToS3(base64Data, folder, filename);
     default:
       return uploadLocal(base64Data, folder, filename);
-  }
-}
-
-// ── Delete Image ────────────────────────────────────
-export async function deleteImage(publicId: string): Promise<void> {
-  const provider = detectProvider();
-  if (provider === "cloudinary" && publicId) {
-    const { apiKey, apiSecret, cloudName } = parseCloudinaryUrl();
-    const timestamp = Math.floor(Date.now() / 1000);
-    const signatureString = `public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
-    const encoder = new TextEncoder();
-    const data = encoder.encode(signatureString);
-    const hashBuffer = await crypto.subtle.digest("SHA-1", data);
-    const signature = Array.from(new Uint8Array(hashBuffer))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-
-    await fetch(
-      `https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          public_id: publicId,
-          api_key: apiKey,
-          timestamp,
-          signature,
-        }),
-      }
-    );
   }
 }
