@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**NEXTURA** is an AI architectural intelligence platform built with Next.js (App Router), Prisma, and an optional GPU-powered FastAPI inference service. It offers 10 architecture-focused image generation tools with Stripe billing and credit management.
+**NEXTURA** is an AI architectural image-generation app built with Next.js (App Router). It exposes four architecture-focused tools through a single generator UI and routes each request through a multi-provider AI fallback chain, with an optional local GPU inference server.
 
 ## Commands
 
@@ -14,12 +14,6 @@ npm run dev           # Start Next.js dev server
 npm run build         # Production build
 npm run lint          # ESLint checks
 
-# Database
-npx prisma generate   # Regenerate Prisma client (required after schema changes)
-npx prisma migrate dev  # Run migrations
-npm run db:seed       # Seed database
-npm run db:studio     # Open Prisma Studio UI
-
 # Testing
 npm run test          # Run all tests (Vitest)
 npm run test:watch    # Watch mode
@@ -27,62 +21,64 @@ npm run test:coverage # Coverage report
 # Run a single test file:
 npx vitest run src/__tests__/rate-limit.test.ts
 
-# Docker (full stack with PostgreSQL + inference)
+# Docker (Next.js app + inference service)
 docker-compose up --build
+
+# Maintenance
+npm run clean         # Remove .next / coverage / build artifacts
+npm run reset:deps    # Deep clean + reinstall node_modules
 ```
 
 ## Architecture
 
 ```
-Browser → Next.js App Router → API Routes → Prisma (SQLite/PostgreSQL)
-                                     ├─→ FastAPI Inference (localhost:8000)
-                                     └─→ Fallback providers (Replicate, Stability, OpenAI)
+Browser → Next.js App Router → /api/generate → src/lib/ai.ts
+                                                   ├─→ Local FastAPI inference (dvarchMultiPrompt, SD 1.5)
+                                                   ├─→ NVIDIA FLUX API
+                                                   ├─→ Stability AI
+                                                   ├─→ Replicate
+                                                   ├─→ OpenAI (DALL·E / GPT-4o vision)
+                                                   └─→ Mock fallback (no provider configured)
 ```
 
 **Request flow for generation:**
-1. `POST /api/generate` validates input (Zod), checks rate limit (20 req/60s per user)
-2. Deducts credits from user, routes to `src/lib/ai.ts`
-3. `ai.ts` tries local FastAPI inference first, falls back to external providers
-4. Saves generation record via Prisma, uploads image (Cloudinary/S3), returns result
+1. `POST /api/generate` rate-limits by IP (20 req / 60s), validates input with Zod (`generateSchema`).
+2. `generateWithAI` (`src/lib/ai.ts`) preprocesses the input image, then runs the tool's provider chain.
+3. Hybrid path: local fine-tuned output → optional NVIDIA FLUX refine pass. Falls back down the chain on failure.
+4. Output is scored; a single auto-retry runs if quality is below the tool threshold.
+5. If an upload provider is configured, the image is uploaded (Cloudinary/S3); otherwise the data URL is returned.
 
-## Middleware
+## Scope
 
-Route protection lives in `src/proxy.ts` — **not** `middleware.ts`. Next.js 16 renamed the middleware file convention to `proxy.ts`. Do not rename it.
+There is **no** authentication, database, billing, or email in this codebase. It is a stateless generator: no Prisma, no NextAuth, no Stripe. Do not assume those exist.
 
 ## Key Directories & Files
 
-- `src/app/api/` — API route handlers; `generate/route.ts` is the core generation endpoint
-- `src/lib/` — Core services: `ai.ts` (provider routing), `auth.ts` (NextAuth config), `rate-limit.ts` (in-memory), `stripe.ts`, `email.ts`, `upload.ts`, `validations.ts` (Zod schemas)
-- `src/components/ToolPage.tsx` — Shared UI for all 10 generation tools
-- `src/app/dashboard/[tool]/page.tsx` — Dynamic route for each tool (elevation, enhancement, intelligence, interior, multiview, scanner, sketch, texture, upscale, verification)
-- `prisma/schema.prisma` — SQLite schema (dev); `prisma/schema.postgresql.prisma` — PostgreSQL (prod)
-- `inference/server.py` — FastAPI server with Stable Diffusion pipeline; uses `dvarchMultiPrompt_dvarchExterior.safetensors` (~2.1 GB, not in git)
+- `src/app/api/generate/route.ts` — the only API route; core generation endpoint.
+- `src/app/dashboard/page.tsx` — dashboard page hosting the generator.
+- `src/components/generator-form.tsx` — the generator UI (upload, tool/resolution/quality, result).
+- `src/components/ui/` — shared primitives (button, card, input, label, select, textarea).
+- `src/lib/ai.ts` — provider routing, preprocessing, output scoring, auto-retry.
+- `src/lib/rate-limit.ts` — in-memory rate limiter.
+- `src/lib/upload.ts` — Cloudinary / S3 / local upload abstraction.
+- `src/lib/validations.ts` — Zod `generateSchema` + `formatZodError`.
+- `src/lib/tools.ts` — tool list, labels, resolution options.
+- `inference/server.py` — FastAPI server, SD 1.5 pipeline from `dvarchMultiPrompt_dvarchExterior.safetensors` (~2.1 GB, not in git).
+- `inference/train_lora.py` — optional LoRA fine-tuning script for the inference model.
 
-## Database
+## Tools
 
-Default is SQLite for development. To switch to PostgreSQL for production, replace `prisma/schema.prisma` with `prisma/schema.postgresql.prisma` — see `docs/POSTGRESQL_MIGRATION.md`. Always run `npx prisma generate` after schema changes.
-
-## Authentication
-
-NextAuth v5 with JWT sessions (`src/lib/auth.ts`). Supports Credentials (email/password with bcrypt), Google OAuth, and GitHub OAuth. OAuth providers activate only when their env vars are present.
+Four tools, defined in `src/lib/tools.ts` and handled in `src/lib/ai.ts`: `sketch`, `elevation`, `interior`, `enhancement`. Resolution options are `1K` / `2K` / `4K`. Keep the tool list in `tools.ts`, `validations.ts`, and the `ai.ts` handlers in sync.
 
 ## Environment Variables
 
-Copy `.env.example` to `.env`. Minimum required for local dev:
-- `DATABASE_URL=file:./prisma/dev.db`
-- `NEXTAUTH_URL=http://localhost:3000`
-- `NEXTAUTH_SECRET=<32+ char random string>`
+Copy `.env.example` to `.env`. All AI providers are optional — with none configured, generation returns the input image via the mock fallback.
 
-Optional: `INFERENCE_URL` (FastAPI), `REPLICATE_API_TOKEN`, `STRIPE_*`, `SMTP_*`, `CLOUDINARY_URL` or `S3_*`.
-
-## Frontend Guidelines
-
-From `.github/instructions/frontend.instructions.md`:
-
-- **Tailwind:** Use existing CSS custom properties from `src/app/globals.css`. Don't hardcode HEX/RGB values. Reuse `HolographicCard` and `GradientMesh` patterns for glassmorphism/gradients.
-- **Framer Motion:** Default timing is `{ duration: 0.4, ease: "easeOut" }`. Interactive elements use `whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}`. Page entrances use `initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}`.
-- **Server vs Client Components:** Only add `"use client"` when using Framer Motion, React hooks, or DOM event listeners. Prefer Server Components for layout and static content.
+- `INFERENCE_URL` — local FastAPI inference server (primary provider)
+- `NVAPI_KEY` — NVIDIA FLUX API
+- `REPLICATE_API_TOKEN`, `STABILITY_API_KEY`, `OPENAI_API_KEY` — external providers
+- `CLOUDINARY_URL` or `S3_*` — image upload storage
 
 ## CI Pipeline
 
-GitHub Actions (`.github/workflows/ci.yml`) runs lint → test → build sequentially. The test job runs `npx prisma generate` before tests. All three must pass before merge.
+GitHub Actions (`.github/workflows/ci.yml`) runs lint → test → build. All must pass before merge.

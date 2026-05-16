@@ -24,7 +24,7 @@ if sys.platform == "win32":
     os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -40,6 +40,10 @@ MODEL_PATH = os.getenv(
     "MODEL_PATH",
     os.path.join(os.path.dirname(__file__), "..", "dvarchMultiPrompt_dvarchExterior.safetensors"),
 )
+# Optional LoRA adapter produced by train_lora.py — loaded on top of the base
+# checkpoint when set. Empty = base model only.
+LORA_PATH = os.getenv("LORA_PATH", "")
+LORA_SCALE = float(os.getenv("LORA_SCALE", "1.0"))
 DEVICE = os.getenv("DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
 DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
 PORT = int(os.getenv("PORT", "8000"))
@@ -183,18 +187,18 @@ def load_model():
         algorithm_type="dpmsolver++",
     )
 
-    txt2img_pipe = txt2img_pipe.to(DEVICE)
+    # Load optional LoRA adapter on top of the base checkpoint.
+    if LORA_PATH:
+        if not os.path.exists(LORA_PATH):
+            raise FileNotFoundError(f"LORA_PATH set but file not found: {LORA_PATH}")
+        logger.info(f"Loading LoRA adapter from {LORA_PATH} (scale={LORA_SCALE})")
+        txt2img_pipe.load_lora_weights(LORA_PATH)
+        txt2img_pipe.fuse_lora(lora_scale=LORA_SCALE)
+        txt2img_pipe.unload_lora_weights()
 
-    # Enable memory optimizations
-    if DEVICE == "cuda":
-        try:
-            txt2img_pipe.enable_xformers_memory_efficient_attention()
-            logger.info("xformers memory efficient attention enabled")
-        except Exception:
-            logger.info("xformers not available, using default attention")
-        txt2img_pipe.enable_model_cpu_offload()
-
-    # Create img2img pipeline sharing the same model components
+    # Create img2img pipeline sharing the same model components.
+    # Built before any device placement / offload so both pipelines share the
+    # same module instances and offload hooks stay consistent.
     img2img_pipe = StableDiffusionImg2ImgPipeline(
         vae=txt2img_pipe.vae,
         text_encoder=txt2img_pipe.text_encoder,
@@ -205,7 +209,24 @@ def load_model():
         feature_extractor=None,
         requires_safety_checker=False,
     )
-    img2img_pipe = img2img_pipe.to(DEVICE)
+
+    if DEVICE == "cuda":
+        for pipe in (txt2img_pipe, img2img_pipe):
+            try:
+                pipe.enable_xformers_memory_efficient_attention()
+            except Exception:
+                logger.info("xformers not available, using default attention")
+            # Slicing trades a little speed for a large VRAM drop — needed to
+            # fit comfortably on low-VRAM GPUs (e.g. 6 GB laptop cards).
+            pipe.enable_attention_slicing()
+            pipe.enable_vae_slicing()
+        # cpu_offload manages device placement itself — do NOT call .to(DEVICE)
+        # afterwards, that breaks the offload hooks.
+        txt2img_pipe.enable_model_cpu_offload()
+        img2img_pipe.enable_model_cpu_offload()
+    else:
+        txt2img_pipe = txt2img_pipe.to(DEVICE)
+        img2img_pipe = img2img_pipe.to(DEVICE)
 
     logger.info("Model loaded successfully!")
 
@@ -284,6 +305,7 @@ async def health_check():
         "model_loaded": txt2img_pipe is not None,
         "device": DEVICE,
         "model_path": os.path.basename(MODEL_PATH),
+        "lora": os.path.basename(LORA_PATH) if LORA_PATH else None,
     }
 
 
@@ -306,8 +328,11 @@ async def generate(req: GenerateRequest):
         if req.input_image:
             # ── img2img mode: transform the uploaded image ──
             input_img = decode_base64_image(req.input_image)
-            # Resize to target dimensions while maintaining aspect ratio
-            input_img = input_img.resize((req.width, req.height), Image.LANCZOS)
+            # Fit to target dimensions preserving aspect ratio (center-crop to
+            # fill) — a plain resize would stretch non-matching aspect ratios.
+            input_img = ImageOps.fit(
+                input_img, (req.width, req.height), method=Image.LANCZOS
+            )
 
             with torch.inference_mode():
                 result = img2img_pipe(

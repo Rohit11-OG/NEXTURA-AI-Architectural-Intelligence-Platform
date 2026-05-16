@@ -1,62 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  registerSchema,
-  generateSchema,
-  settingsSchema,
-  creditDeductSchema,
-  formatZodError,
-} from "@/lib/validations";
-
-describe("registerSchema", () => {
-  it("passes with valid data", () => {
-    const result = registerSchema.safeParse({
-      name: "Test User",
-      email: "test@example.com",
-      password: "securepass",
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it("fails with missing name", () => {
-    const result = registerSchema.safeParse({
-      name: "",
-      email: "test@example.com",
-      password: "securepass",
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it("fails with invalid email", () => {
-    const result = registerSchema.safeParse({
-      name: "Test",
-      email: "not-an-email",
-      password: "securepass",
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it("fails with short password", () => {
-    const result = registerSchema.safeParse({
-      name: "Test",
-      email: "test@example.com",
-      password: "12345",
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it("trims and lowercases email", () => {
-    const result = registerSchema.safeParse({
-      name: " Alice ",
-      email: "ALICE@Example.COM",
-      password: "securepass",
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.email).toBe("alice@example.com");
-      expect(result.data.name).toBe("Alice");
-    }
-  });
-});
+import { generateSchema, formatZodError } from "@/lib/validations";
 
 describe("generateSchema", () => {
   it("passes with valid tool and image", () => {
@@ -94,9 +37,7 @@ describe("generateSchema", () => {
   });
 
   it("accepts all valid tool types", () => {
-    const tools = [
-      "sketch", "elevation", "interior", "enhancement",
-    ];
+    const tools = ["sketch", "elevation", "interior", "enhancement"];
     for (const tool of tools) {
       const result = generateSchema.safeParse({
         tool,
@@ -105,58 +46,22 @@ describe("generateSchema", () => {
       expect(result.success, `Tool "${tool}" should be valid`).toBe(true);
     }
   });
-});
 
-describe("settingsSchema", () => {
-  it("parses profile update", () => {
-    const result = settingsSchema.safeParse({
-      action: "profile",
-      name: "Alice",
-      email: "alice@test.com",
+  it("fails when prompt exceeds 2000 characters", () => {
+    const result = generateSchema.safeParse({
+      tool: "sketch",
+      inputImage: "img_data",
+      prompt: "x".repeat(2001),
     });
-    expect(result.success).toBe(true);
-  });
-
-  it("parses password update", () => {
-    const result = settingsSchema.safeParse({
-      action: "password",
-      currentPassword: "oldpass",
-      newPassword: "newpass123",
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it("fails on unknown action", () => {
-    const result = settingsSchema.safeParse({
-      action: "delete",
-    });
-    expect(result.success).toBe(false);
-  });
-});
-
-describe("creditDeductSchema", () => {
-  it("passes with valid integer", () => {
-    const result = creditDeductSchema.safeParse({ amount: 5 });
-    expect(result.success).toBe(true);
-  });
-
-  it("fails with negative amount", () => {
-    const result = creditDeductSchema.safeParse({ amount: -1 });
-    expect(result.success).toBe(false);
-  });
-
-  it("fails with zero", () => {
-    const result = creditDeductSchema.safeParse({ amount: 0 });
     expect(result.success).toBe(false);
   });
 });
 
 describe("formatZodError", () => {
   it("formats multiple issues into comma-separated string", () => {
-    const result = registerSchema.safeParse({
-      name: "",
-      email: "bad",
-      password: "x",
+    const result = generateSchema.safeParse({
+      tool: "bad-tool",
+      inputImage: "",
     });
     expect(result.success).toBe(false);
     if (!result.success) {

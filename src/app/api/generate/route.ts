@@ -45,7 +45,8 @@ export async function POST(request: Request) {
           // Keep original URL if upload fails
         }
       }
-    } catch {
+    } catch (genError) {
+      console.error("AI generation failed:", genError);
       return NextResponse.json(
         { error: "Generation failed. Please try again." },
         { status: 502 }
